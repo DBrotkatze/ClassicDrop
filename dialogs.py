@@ -124,6 +124,45 @@ def open_edit_track_dialog(parent, px, track, on_save, labels=("歌名", "歌手
     return dialog
 
 
+def open_bulk_edit_dialog(parent, px, tracks, on_save, labels=("歌手", "专辑"), counted=""):
+    """Modal editor for the artist and album of several iPod library tracks at once.
+
+    A field starts with the value all tracks share, or empty when theirs differ. on_save gets only the fields
+    changed in the window, such as {"album": "..."}; the others keep each track's own value.
+    """
+    dialog = tk.Toplevel(parent)
+    dialog.title(tr("批量编辑 iPod 曲库信息"))
+    dialog.configure(bg=theme.SURFACE)
+    parent.after(60, theme.title_bar, dialog)
+    dialog.transient(parent)
+    dialog.grab_set()
+    dialog.resizable(False, False)
+    ttk.Label(dialog, text=tr("已选 {counted}。\n改动的栏会统一写入。值各不相同的栏显示为空，不改动就保持各自原来的值。", counted=counted),
+              foreground=theme.MUTED, wraplength=px(330), justify="left").grid(
+        row=0, column=0, columnspan=2, sticky="w", padx=px(15), pady=px(12, 4))
+    fields = {}
+    for row, (key, label) in enumerate(zip(("artist", "album"), labels), 1):
+        shared = {getattr(track, key) for track in tracks}
+        initial = shared.pop() if len(shared) == 1 else ""
+        ttk.Label(dialog, text=label).grid(row=row, column=0, padx=px(15), pady=px(8))
+        field = ttk.Entry(dialog, width=38)
+        field.insert(0, initial)
+        field.grid(row=row, column=1, padx=px(0, 15), pady=px(8))
+        fields[key] = (field, initial.strip())
+
+    def save(*_):
+        changes = {key: field.get().strip() for key, (field, initial) in fields.items() if field.get().strip() != initial}
+        dialog.destroy()
+        if changes:
+            on_save(changes)
+
+    ttk.Button(dialog, text=tr("保存到 iPod"), command=save).grid(row=3, column=1, sticky="e", padx=px(15), pady=px(11))
+    dialog.bind("<Return>", save)
+    dialog.bind("<Escape>", lambda _: dialog.destroy())
+    fields["artist"][0].focus_set()
+    return dialog
+
+
 def open_lyrics_dialog(parent, px, *, title, initial_text="", source_label="", readonly=False, on_save=None):
     """Modal lyrics viewer/editor with .lrc/.txt file import and one-click timestamp simplification."""
     dialog = tk.Toplevel(parent)

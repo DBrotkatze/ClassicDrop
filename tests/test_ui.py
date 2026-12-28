@@ -603,18 +603,41 @@ class WindowsUITests(unittest.TestCase):
                 self.assertEqual([t.metadata.file_format for t in snap.tracks],
                                  ["MPEG audio file", "Apple Lossless audio file", "AAC audio file"])
                 before_audio = [(root / t.metadata.location).read_bytes() for t in snap.tracks]
-                ui.tree.selection_set("1", "2")
-                with patch.object(app.tk.Menu, "tk_popup", autospec=True) as popup:
-                    ui.action_menu()
-                    menu = popup.call_args.args[0]
-                    with patch.object(app.simpledialog, "askstring", return_value=None):
-                        menu.invoke("批量修改歌手")
-                    self.assertFalse(ui.busy)
-                    with patch.object(app.simpledialog, "askstring", return_value="李荣浩"):
-                        menu.invoke("批量修改歌手")
-                settle()
+                def bulk_edit(**typed):
+                    """Edit the second and third song together; returns what the window showed first."""
+                    ui.tree.selection_set("1", "2")
+                    with patch.object(app.tk.Menu, "tk_popup", autospec=True) as popup:
+                        ui.action_menu()
+                        popup.call_args.args[0].invoke("批量编辑歌曲信息")
+                    dialog = next(w for w in window.winfo_children()
+                                  if w.winfo_class() == "Toplevel" and w.title() == "批量编辑 iPod 曲库信息")
+                    artist, album = (w for w in dialog.winfo_children() if isinstance(w, ttk.Entry))
+                    shown = artist.get(), album.get()
+                    for field, text in ((artist, typed.get("artist")), (album, typed.get("album"))):
+                        if text is not None:
+                            field.delete(0, "end")
+                            field.insert(0, text)
+                    next(w for w in dialog.winfo_children() if isinstance(w, ttk.Button)).invoke()
+                    settle()
+                    return shown
+
+                def shared(values):
+                    return values[0] if len(set(values)) == 1 else ""
+
+                first, *pair = snap.tracks
+                shown = bulk_edit()  # nothing typed, so nothing is written
+                self.assertEqual(shown, (shared([t.artist for t in pair]), shared([t.album for t in pair])))
+                self.assertFalse(ui.busy)
+                self.assertEqual(ui.device.library.snapshot.tracks, snap.tracks)
+                bulk_edit(artist="李荣浩")
                 fixed = ui.device.library.snapshot
-                self.assertEqual([t.artist for t in fixed.tracks], [snap.tracks[0].artist, "李荣浩", "李荣浩"])
+                self.assertEqual([t.artist for t in fixed.tracks], [first.artist, "李荣浩", "李荣浩"])
+                self.assertEqual([t.album for t in fixed.tracks], [t.album for t in snap.tracks])
+                # The artist they now share is shown; the album alone changes.
+                self.assertEqual(bulk_edit(album="即兴曲")[0], "李荣浩")
+                fixed = ui.device.library.snapshot
+                self.assertEqual([(t.artist, t.album) for t in fixed.tracks],
+                                 [(first.artist, first.album), ("李荣浩", "即兴曲"), ("李荣浩", "即兴曲")])
                 self.assertEqual(fixed.playlists[0].track_ids, snap.playlists[0].track_ids)
                 self.assertEqual([(root / t.metadata.location).read_bytes() for t in fixed.tracks], before_audio)
                 ui.tree.selection_set("1")

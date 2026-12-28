@@ -2637,12 +2637,21 @@ class App(RatingMixin):
             return
         if len(tracks) > 1:
             ids = {t.track_id for t in tracks}
-            name = simpledialog.askstring(tr("批量修改歌手"), tr("将选中 {n} 首歌曲的曲库歌手统一设为", n=len(ids)),
-                                          parent=self.window)
-            if name and name.strip():
-                snap = self.device.library.snapshot
-                edited = tuple(replace(t, artist=name.strip()) if t.track_id in ids else t for t in snap.tracks)
-                self._save(replace(snap, tracks=edited), tr("已更新 {n} 首歌曲的曲库歌手。", n=len(ids)))
+            kind = ("video" if all(is_video(t) for t in tracks) else "audiobook" if all(is_audiobook(t) for t in tracks)
+                    else "podcast" if all(is_podcast(t) for t in tracks) else "music")
+            labels = ((tr("作者"), tr("专辑/剧集")) if kind == "video"
+                      else (tr("作者"), tr("书名")) if kind == "audiobook"
+                      else (tr("主播"), tr("播客节目")) if kind == "podcast"
+                      else (tr("歌手"), tr("专辑")))
+            done = (tr("视频信息") if kind == "video" else tr("有声书信息") if kind == "audiobook"
+                    else tr("播客信息") if kind == "podcast" else tr("歌曲信息"))
+
+            def save_all(changes):
+                snapshot = self.device.library.snapshot
+                edited = tuple(replace(t, **changes) if t.track_id in ids else t for t in snapshot.tracks)
+                self._save(replace(snapshot, tracks=edited), tr("{kind_done}已保存到 iPod 曲库。", kind_done=done))
+            dialogs.open_bulk_edit_dialog(self.window, self.px, tracks, save_all, labels=labels,
+                                          counted=_counted(kind, len(ids)))
             return
         track = tracks[0]
         def save(title, artist, album, number=None):
@@ -2855,7 +2864,11 @@ class App(RatingMixin):
                            else tr("编辑有声书信息") if self.view == "audiobooks"
                            else tr("编辑播客信息") if self.view == "podcasts"
                            else tr("编辑歌曲信息"))
-            menu.add_command(label=tr("批量修改歌手") if len(selected) > 1 else edit_single,
+            edit_many = (tr("批量编辑视频信息") if self.view == "videos"
+                         else tr("批量编辑有声书信息") if self.view == "audiobooks"
+                         else tr("批量编辑播客信息") if self.view == "podcasts"
+                         else tr("批量编辑歌曲信息"))
+            menu.add_command(label=edit_many if len(selected) > 1 else edit_single,
                              state="normal" if writable and selected else "disabled",
                              command=self.edit_tags)
             menu.add_command(label=tr("设置专辑艺术家…"),
