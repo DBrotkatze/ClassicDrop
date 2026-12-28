@@ -1,4 +1,4 @@
-# ClassicDrop 2.4.14
+# ClassicDrop 2.4.15
 
 [中文说明](README.md)
 
@@ -8,7 +8,7 @@ The interface is in English or Simplified Chinese. By default it follows the sys
 
 ## Install and update
 
-Download `ClassicDropSetup-v2.4.14.exe` from [GitHub Releases](https://github.com/pretenderlu/ClassicDrop/releases) (or the mainland China mirror, [CNB releases](https://cnb.cool/pretenderlu/ClassicDrop/-/releases)) and run it. The installer follows the Windows language (English or Chinese). The app is installed to `%LOCALAPPDATA%\Programs\ClassicDrop`, and neither installing nor uninstalling needs administrator rights. `ClassicDrop-Windows-x64.zip` on the same page is the portable version: unzip it and run ClassicDrop.exe.
+Download `ClassicDropSetup-v2.4.15.exe` from [GitHub Releases](https://github.com/pretenderlu/ClassicDrop/releases) (or the mainland China mirror, [CNB releases](https://cnb.cool/pretenderlu/ClassicDrop/-/releases)) and run it. The installer follows the Windows language (English or Chinese). The app is installed to `%LOCALAPPDATA%\Programs\ClassicDrop`, and neither installing nor uninstalling needs administrator rights. `ClassicDrop-Windows-x64.zip` on the same page is the portable version: unzip it and run ClassicDrop.exe.
 
 On start the app checks for the latest release (GitHub first, the CNB mirror when GitHub can't be reached). The bottom right corner of the window has "Buy Me a Coffee" (an optional tip QR code), a GitHub link, "Feedback" and the version number. "Feedback" opens a small window listing diagnostics (app version, Windows version, iPod model, the last error and recent log lines) for you to review, then copies them to the clipboard and opens a new GitHub issue. Logs are kept in `%LOCALAPPDATA%\ClassicDrop\Logs`, at most 3 files of 1 MB each, rotated automatically. Logs contain song file names; device serial numbers, FireWire GUIDs and device names are never written: they are replaced with a placeholder before anything is logged, and your user folder shows as `~`.
 
@@ -108,7 +108,7 @@ At the top right of "All Songs" and playlists you can switch between "All", "Alb
 
 "All Songs" and playlists can be searched by title, artist and album. The "Rating" and "Plays" columns show each song's stars and play count, including stars given on the iPod and plays since the last sync, from the library and the iPod's own `Play Counts` file. Rating works as on the iPod: hover over the "Rating" column to see five empty slots, click one to give that many stars, or click the current star to clear it. Ratings clicked on several songs in a row are saved together about 2 seconds after the last click; until then the status bar says how many ratings are waiting, with "Undo" next to it to cancel them all. You can also select one or more songs, right-click "Rating" and pick 1 to 5 stars or clear. When ratings are saved, the stars and play counts in `Play Counts` are merged into the library and the file is removed, as an iTunes sync does; the file is backed up on the computer first. Sending songs and filling in artwork merge it the same way; deleting songs and editing playlists don't, and leave the file in place. Right-click or use "Actions" to export the original audio to the computer, and double-click a song to edit its title, artist and album in the iPod's library.
 
-To fix songs sent earlier, select songs by the same artist, right-click "Change Artist" and type the name. This changes the artist in the iPod's library and keeps the audio files, play counts and playlists.
+To fix songs sent earlier, select several songs, right-click "Edit Info of Selected Songs" and change their artist and album at once. A field shows the value the selected songs share, or stays empty when theirs differ; only the fields you change are written. This changes the iPod's library and keeps the audio files, play counts and playlists.
 
 Removing a song from a playlist keeps it on the iPod. Editing library information never writes to the tags inside the audio files. Export keeps the original audio with a readable file name and numbers files whose names clash but whose content differs. You can also open an iPod root folder copied to the computer by passing it as an argument, e.g. `ClassicDrop.exe "D:\iPod copy"`.
 

@@ -1,4 +1,4 @@
-# ClassicDrop 2.4.14
+# ClassicDrop 2.4.15
 
 [English](README.en.md)
 
@@ -8,7 +8,7 @@ Windows 与 macOS 下的非 iOS 纯音频 iPod 曲库工具。覆盖 iPod classi
 
 ## 安装与更新
 
-从 [GitHub Releases](https://github.com/pretenderlu/ClassicDrop/releases) 或中国大陆镜像 [CNB 发行版](https://cnb.cool/pretenderlu/ClassicDrop/-/releases)（免登录直下）下载 `ClassicDropSetup-v2.4.14.exe` 并运行。安装程序按 Windows 的语言显示中文或英文。程序装在 `%LOCALAPPDATA%\Programs\ClassicDrop`，安装和卸载都不需要管理员权限。同一页面的 `ClassicDrop-Windows-x64.zip` 是免安装版，解压后运行其中的 ClassicDrop.exe。
+从 [GitHub Releases](https://github.com/pretenderlu/ClassicDrop/releases) 或中国大陆镜像 [CNB 发行版](https://cnb.cool/pretenderlu/ClassicDrop/-/releases)（免登录直下）下载 `ClassicDropSetup-v2.4.15.exe` 并运行。安装程序按 Windows 的语言显示中文或英文。程序装在 `%LOCALAPPDATA%\Programs\ClassicDrop`，安装和卸载都不需要管理员权限。同一页面的 `ClassicDrop-Windows-x64.zip` 是免安装版，解压后运行其中的 ClassicDrop.exe。
 
 启动后程序会查询最新的正式版本（优先 GitHub，无法访问时自动切换至 CNB 国内镜像）。窗口右下角有「请我喝一杯」（自愿支持作者的独立二维码弹窗）、GitHub 链接、「反馈」和当前版本号。点「反馈」会打开一个小窗口，列出诊断信息（软件版本、Windows 版本、iPod 机型、最近一次报错和最近的运行日志）供先过目，再复制到剪贴板并打开 GitHub 的新建 Issue 页面。运行日志存在 `%LOCALAPPDATA%\ClassicDrop\Logs`，最多 3 个文件、每个 1 MB，会自动轮替。日志里会记录歌曲文件名；设备序列号、FireWire GUID 和设备名称一律不写入，写日志和诊断信息前会被替换成「[已隐藏]」，你的用户文件夹显示为 `~`。点版本号可以查看各个版本的更新记录。有新版本时，版本号旁边会出现一个红点，更新记录里会多出「下载并安装」按钮。点它之后程序下载安装包（GitHub 连接失败或中断时会自动切换至 CNB 镜像下载），核对 SHA-256 校验值，再自动安装并重新打开。正在传歌，或待传列表里还有歌曲时，需要先处理完再更新。也可以随时点「工具与备份 → 检查更新」。下载失败时可以重试，或打开发布页手动下载。查询只访问发布接口，不上传任何曲库或设备信息。
 
@@ -105,7 +105,7 @@ Windows 与 macOS 下的非 iOS 纯音频 iPod 曲库工具。覆盖 iPod classi
 
 在「所有歌曲」或歌单中可搜索歌名、歌手和专辑。曲目表的「评级」和「播放」两列显示每首歌的星级和播放次数，包括在 iPod 上打的星和上次同步后新增的播放。这些来自曲库和 iPod 自己的 `Play Counts` 记录。打星就像在 iPod 上一样：鼠标移到「评级」列会显出 5 个位置的空槽，点第几颗就是几星，点当前的星则清除。连点几首歌的评级会攒在一起，最后一次点击约 2 秒后一次写入；写入前状态栏会显示「有 N 首歌曲的评级待保存」，旁边的「撤销」可以全部取消。选中一首或多首歌，右键点「评级」也可以设为 1 到 5 星或清除。保存评级时，程序会像 iTunes 同步那样把 `Play Counts` 里的星级和播放次数合并进曲库，再移除这个文件，改动前的文件备份在电脑上。传歌和补齐封面时也会这样合并。删除歌曲和修改歌单不合并，会保留这个文件。右键或点「选中项操作」可以导出原始音频到电脑，双击一首歌可修改机内曲库的歌名、歌手和专辑。
 
-修正以前传入的歌曲时，可多选同一位歌手的歌曲，右键点「批量修改歌手」并填写名字。此操作更新原厂曲库中的歌手，保留音频文件、播放次数和歌单关系。
+修正以前传入的歌曲时，可多选歌曲，右键点「批量编辑歌曲信息」，一次修改它们的歌手和专辑。所选歌曲的值相同时会预先填好，不同时留空；只有改动过的栏会写入。此操作更新原厂曲库，保留音频文件、播放次数和歌单关系。
 
 移出歌单会保留机内歌曲。修改曲库信息对原始音频文件的内嵌标签没有写入操作。导出时保留原始音频、选择可读文件名，遇到同名但内容不同的文件会加序号。也可将一个已复制到电脑的 iPod 根目录作为打开参数，如 `ClassicDrop.exe "D:\iPod副本"`。
 
