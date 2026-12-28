@@ -700,11 +700,13 @@ def _rebuild_journal(device, backups, raw):
     return plan
 
 
-def recover(device, backups=None, *, verified_files=(), known_plan=None, settle_damaged=False):
+def recover(device, backups=None, *, verified_files=(), known_plan=None, settle_damaged=False, changed_covers=None):
     """Under the device lock, settle an interrupted batch against the actual DB.
 
     known_plan is the journal the caller just wrote, used if the copy on the iPod reads back damaged.
-    settle_damaged lets an explicit 恢复中断操作 rebuild a damaged journal; other writes stop with a message.
+    settle_damaged lets an explicit 恢复中断操作 rebuild a damaged journal, and put back the backed-up cover index
+    when the one on the iPod changed under a batch that never went in; other writes stop with a message. The
+    names of cover files put back that way are added to changed_covers.
     Returns "rebuilt" or "set_aside" when it settled a damaged journal, else None.
     """
     folder = inside(device.root, STAGE)
@@ -765,7 +767,14 @@ def recover(device, backups=None, *, verified_files=(), known_plan=None, settle_
             receipt, cover_backup_dir = checked_receipt(device, plan, backups, "covers")
             if plan["files"] != receipt["files"]:
                 raise ValueError(tr("暂存歌曲列表与电脑上的备份记录不符。"))
-            settle_covers(device, receipt["covers"], cover_backup_dir, committed=committed)
+            keep = None
+            if settle_damaged:
+                def keep(name, data, digest):
+                    # Saved next to the backup that replaces it, before anything on the iPod changes.
+                    backup_bytes(cover_backup_dir / "changed-covers" / f"{Path(name).name}-{digest}", data, digest)
+                    if changed_covers is not None:
+                        changed_covers.append(name)
+            settle_covers(device, receipt["covers"], cover_backup_dir, committed=committed, keep=keep)
         if deletion:
             if committed:
                 for identity in plan.get("replacement_keep", ()):
@@ -897,7 +906,8 @@ def recover_interrupted(device, backups=None, report=lambda _: None):
             # The lock holds iTunesSD on a shuffle without an iTunesDB, and rolling back may have to replace
             # that very file, which Windows refuses while it is open. iTunesLock stays exclusive.
             release_database()
-        outcome = recover(device, backups, settle_damaged=True)
+        changed = []
+        outcome = recover(device, backups, settle_damaged=True, changed_covers=changed)
         if incomplete_shuffle:
             return None
         recover_lyrics(device, backups)
@@ -912,6 +922,10 @@ def recover_interrupted(device, backups=None, report=lambda _: None):
                     "如有歌曲没出现在 iPod 上，请重新传一次；封面不对可以用「补齐设备封面」。"
                     "建议检查一下 iPod 的磁盘（{check}）。", check=check)
                  if outcome == "set_aside" else None,
+                 tr("上次中断的写入已撤销。撤销时发现 iPod 上的封面索引（ArtworkDB）已经变了，而 ClassicDrop 还没写过它。"
+                    "已换回写入前保存在电脑上的那份，变了的那份也存进了电脑的备份。"
+                    "iPod 上的文件自己发生变化，通常说明磁盘或文件系统有问题，建议检查一下 iPod 的磁盘（{check}）。", check=check)
+                 if changed else None,
                  _retire_legacy_replace_journal(device, backups)]
         note = "\n\n".join(n for n in notes if n) or None
     # Resume any interrupted multi-phase duplicate replacement batch after low-level stages are settled.
@@ -1228,7 +1242,8 @@ def _commit_stage(device, backups, database, new_hash, backup, plan, receipt, ad
         try:
             recover(device, backups)
         except Exception as recovery_error:
-            raise OSError(tr("{exc}\n恢复记录已保留。重新连接后点「恢复中断操作」。\n{recovery_error}", exc=exc, recovery_error=recovery_error)) from exc
+            raise OSError(tr("{exc}\n恢复记录已保留。重新连接后点「恢复中断操作」。\n{recovery_error}",
+                             exc=diagnostics.friendly_error(exc), recovery_error=recovery_error)) from exc
         raise
     if removed:
         report(tr("曲库已提交，正在更新播放记录并释放存储空间…"))

@@ -1,3 +1,4 @@
+import errno
 import io
 import json
 import os
@@ -231,6 +232,44 @@ class NativeCoverTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "封面文件已变化"):
             recover_interrupted(self.device, self.backups)
         self.assertTrue((self.root / STAGE / "plan.json").is_file())
+
+    def test_recovery_puts_back_an_index_that_changed_before_any_cover_was_written(self):
+        """Issue #12: while songs were still being copied, the iPod's disk changed ArtworkDB and then failed."""
+        self.send([covered_m4a(self.site / "first.m4a", "red")])
+        before = self.art_files()
+        audio = list((self.root / MUSIC).rglob("*.m4a"))
+        changed = b"not what ClassicDrop wrote"
+
+        def failing_disk(message):
+            if str(message).startswith("复制并校验"):
+                self.index.write_bytes(changed)
+                raise OSError(errno.EIO, "Input/output error")
+
+        with self.assertRaisesRegex(OSError, "(?s)无法读写设备.*恢复中断操作.*ArtworkDB"):
+            transfer(self.device, [covered_m4a(self.site / "second.m4a", "blue")], self.backups, report=failing_disk)
+        self.assertTrue((self.root / STAGE / "plan.json").is_file())
+        third = covered_m4a(self.site / "third.m4a", "blue")
+        with self.assertRaisesRegex(OSError, "ArtworkDB.*恢复中断操作"):
+            transfer(self.device, [third], self.backups)  # a plain write points to the recovery
+        backup = next(self.backups.rglob("ArtworkDB-*"))
+        hidden = backup.with_name("elsewhere")
+        backup.rename(hidden)
+        with self.assertRaisesRegex(OSError, "封面文件已变化"):
+            recover_interrupted(self.device, self.backups)  # nothing to put back, so nothing is touched
+        self.assertEqual(self.index.read_bytes(), changed)
+        self.assertFalse(list(self.backups.rglob("changed-covers")))
+        hidden.rename(backup)
+
+        self.assertIn("ArtworkDB", recover_interrupted(self.device, self.backups))
+        self.assertFalse((self.root / STAGE).exists())
+        self.assertEqual(self.art_files(), before)
+        self.assertEqual(list((self.root / MUSIC).rglob("*.m4a")), audio)
+        (kept,) = self.backups.rglob("changed-covers/ArtworkDB-*")
+        self.assertEqual(kept.read_bytes(), changed)
+        self.send([third])  # writes work again
+        library = self.library()
+        for t, rgb in zip(library.snapshot.tracks, ((255, 0, 0), (0, 0, 255)), strict=True):
+            self.assert_cover(library, t, rgb)
 
     def test_interruption_before_first_index_and_tampered_journal(self):
         song = covered_m4a(self.site / "one.m4a")

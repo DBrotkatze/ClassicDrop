@@ -196,6 +196,10 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn("不要点击 Windows 弹出的「格式化」", msg)
         self.assertNotIn("WinError 1005", msg)
 
+        # What a failing disk or USB bridge makes a flush report (system.flush_to_disk keeps the code)
+        for code in (23, 31, 483, 1117):
+            self.assertIn("硬件 I/O 错误", diagnostics.friendly_error(win_err(errno.EIO, "I/O", None, code)))
+
         # Common disk / sharing / disconnect / permission errors
         disk_full = OSError(errno.ENOSPC, "No space left on device")
         self.assertIn("磁盘空间不足", diagnostics.friendly_error(disk_full))

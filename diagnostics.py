@@ -232,7 +232,7 @@ def _friendly_os_error(exc):
         return (tr("Windows 无法识别该磁盘{drive}的文件系统，最常见的原因是这台 iPod 为 Mac 格式（HFS+）。\n\n请先不要点击 Windows 弹出的「格式化」，先在 iPod 上打开「设置 → 关于本机」查看「格式」：\n· 若显示 Macintosh：请改用 Mac 电脑管理（可保留歌曲），或在 Windows 安装官方 iTunes 点击「恢复 iPod」转为 Windows 格式（会清空歌曲）；\n· 若显示 Windows：请更换数据线直插电脑 USB 口重试，或检查磁盘是否损坏。", drive=drive))
     if win in (21, 55, 433, 1006, 1167):
         return tr("无法访问设备，iPod 可能已断开连接或尚未就绪。请检查数据线并直插电脑 USB 口后点「刷新」。")
-    if win in (23, 1117):
+    if win in (23, 31, 483, 1117):  # CRC, a device not working, a hardware error, an I/O device error
         return tr("读写设备时发生硬件 I/O 错误（可能是数据线接触不良、供电不足，或老硬盘/改卡存在坏道）。请更换数据线并直插电脑后置 USB 口重试。")
     if win in (39, 112):
         return _disk_full(exc)

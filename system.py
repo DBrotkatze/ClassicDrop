@@ -58,7 +58,8 @@ def flush_to_disk(fd):
 
     On macOS fsync only hands the data to the drive, which may keep it in its own cache; F_FULLFSYNC asks the
     drive to write it out. Some file systems and USB bridges refuse that request, and then fsync is the best
-    there is.
+    there is. On Windows os.fsync reports every failed flush as EBADF ("Bad file descriptor"), so the flush goes
+    to FlushFileBuffers directly to keep the real error, such as an I/O error or a disconnected iPod.
     """
     if MAC:
         import fcntl
@@ -67,6 +68,14 @@ def flush_to_disk(fd):
             return
         except OSError:
             pass
+    elif WINDOWS:
+        import msvcrt
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.FlushFileBuffers.argtypes = (wintypes.HANDLE,)
+        kernel.FlushFileBuffers.restype = wintypes.BOOL
+        if not kernel.FlushFileBuffers(msvcrt.get_osfhandle(fd)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return
     os.fsync(fd)
 
 

@@ -387,7 +387,12 @@ def _restore_missing_shard(device, path, size, old):
     os.replace(restore, path)
 
 
-def settle_covers(device, records, backup_dir, committed):
+def settle_covers(device, records, backup_dir, committed, keep=None):
+    """Roll the cover files of an interrupted batch forward or back to match the library.
+
+    An explicit 恢复中断操作 passes keep(name, data, digest). On rollback a cover index that matches neither
+    version is then handed to keep and replaced with the copy backed up before the batch.
+    """
     part = inside(device.root, STAGE + "/cover.part")
     # On rollback restore the old index before retiring any of its successor's thumbnails.
     for name, size, old, new in reversed(records):
@@ -401,7 +406,16 @@ def settle_covers(device, records, backup_dir, committed):
         # the file missing. Every cover file is published before the library, so this only happens on rollback.
         swapping = actual is None and old is not None and not path.exists() and not path.is_symlink()
         if committed or (actual != new and not swapping):
-            raise OSError(tr("封面文件已变化，保留恢复记录：{name}", name=path.name))
+            # Covers are only published whole, so an index matching neither version was changed by something
+            # else, such as a failing disk. The batch never reached the library, so the index from before goes back.
+            if committed or name != ART_DB or actual is None:
+                raise OSError(tr("封面文件已变化，保留恢复记录：{name}", name=path.name))
+            if keep is None:
+                raise OSError(tr("iPod 上的封面索引（ArtworkDB）在上次中断后变了。请点「工具与备份 → 恢复中断操作」处理。"))
+            if path.stat().st_size > MAX_DB or (old is not None and not (backup_dir / ("ArtworkDB-" + old)).is_file()):
+                raise OSError(tr("封面文件已变化，保留恢复记录：{name}", name=path.name))
+            data = path.read_bytes()
+            keep(name, data, content_sha256(data))
         if old is None:
             path.unlink()
         elif name == ART_DB:

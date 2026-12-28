@@ -39,8 +39,8 @@ class FlushToDiskTests(unittest.TestCase):
                 raise OSError(45, "Operation not supported")
 
         fake = SimpleNamespace(F_FULLFSYNC=51, fcntl=fcntl_call)
-        with patch.object(system, "MAC", mac), patch.dict(sys.modules, {"fcntl": fake}), \
-                patch.object(system.os, "fsync", side_effect=fsyncs.append):
+        with patch.object(system, "MAC", mac), patch.object(system, "WINDOWS", False), \
+                patch.dict(sys.modules, {"fcntl": fake}), patch.object(system.os, "fsync", side_effect=fsyncs.append):
             system.flush_to_disk(7)
         return requests, fsyncs
 
@@ -50,8 +50,24 @@ class FlushToDiskTests(unittest.TestCase):
     def test_macos_falls_back_to_fsync_where_the_volume_refuses(self):
         self.assertEqual(self.flush(mac=True, full_fsync_works=False), ([(7, 51)], [7]))
 
-    def test_windows_uses_fsync(self):
+    def test_other_systems_use_fsync(self):
         self.assertEqual(self.flush(mac=False), ([], [7]))
+
+    @unittest.skipUnless(system.WINDOWS, "FlushFileBuffers is Windows only")
+    def test_windows_keeps_the_real_error_of_a_failed_flush(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.bin"
+            with path.open("wb") as out:
+                out.write(b"x")
+                out.flush()
+                system.flush_to_disk(out.fileno())
+            fd = os.open(path, os.O_RDONLY)  # Windows only flushes a handle that may write, so this one fails
+            try:
+                with self.assertRaises(OSError) as caught:
+                    system.flush_to_disk(fd)
+            finally:
+                os.close(fd)
+        self.assertEqual(caught.exception.winerror, 5)  # os.fsync reported EBADF ("Bad file descriptor") instead
 
 
 class JunkTests(unittest.TestCase):
