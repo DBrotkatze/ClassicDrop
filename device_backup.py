@@ -15,8 +15,9 @@ import json
 import os
 import re
 import tempfile
+import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -48,6 +49,8 @@ _ID3_SUFFIXES = {".mp3", ".wav"}
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _SAVE_EVERY = 25  # files between manifest saves, so a cancelled or failed backup still knows what it copied
 _FREE_RESERVE = 64 * 1024 * 1024
+READ_STALL_S = 60  # a read from the iPod that gets nothing back for this long is given up; see _ReadWatch
+_STALLS_IN_A_ROW = 3  # items given up in a row before the iPod is taken to have stopped answering
 
 
 @dataclass
@@ -265,12 +268,83 @@ def _owned(directory, path, entry):
 
 # Copying ------------------------------------------------------------------------------------------------------
 
-def _copy_verified(source, temp, progress, cancelled):
-    """Copy source over temp and check the copy against what was read. Returns the bytes copied."""
+class _ReadStalled(OSError):
+    """A read from the iPod got nothing back for READ_STALL_S seconds and was cancelled."""
+
+
+class _ReadWatch:
+    """Cancel a read from the iPod that hangs, or that is still waiting when the backup is cancelled.
+
+    A disk stuck on a bad sector can keep one read waiting for many minutes, and the backup with it; 取消 only takes
+    effect between reads. On Windows another thread can cancel such a read, which then fails: the item is skipped,
+    or the backup stops if it was cancelled. Elsewhere, and where the driver ignores the request, the read waits.
+    """
+
+    def __init__(self, cancel_io, cancelled):
+        self.cancel_io, self.cancelled = cancel_io, cancelled
+        self.lock = threading.Lock()
+        self.since = self.why = None
+        self.done = threading.Event()
+        self.thread = None
+        if cancel_io is not None:
+            self.thread = threading.Thread(target=self._watch, name="ClassicDrop-backup-reads", daemon=True)
+            self.thread.start()
+
+    def _watch(self):
+        while not self.done.wait(0.25):
+            with self.lock:
+                if self.since is None or self.why is not None:
+                    continue
+                if self.cancelled is not None and self.cancelled():
+                    self.why = "cancel"
+                elif time.monotonic() - self.since >= READ_STALL_S:
+                    self.why = "stall"
+                else:
+                    continue
+                # Under the lock, so only the read in progress is cancelled, never what the backup does next.
+                self.cancel_io()
+
+    @contextmanager
+    def reading(self):
+        """Wrap one read from the iPod."""
+        with self.lock:
+            self.since, self.why = time.monotonic(), None
+        try:
+            yield
+        except OSError as exc:
+            with self.lock:
+                why = self.why
+            if why == "cancel":
+                raise Cancelled(tr("已取消。")) from exc
+            if why == "stall":
+                raise _ReadStalled(tr("从 iPod 读取时超过 {seconds} 秒没有响应，已跳过这一项。iPod 的硬盘可能有坏道。", seconds=READ_STALL_S)) from exc
+            raise
+        finally:
+            with self.lock:
+                self.since = None
+
+    def close(self):
+        self.done.set()
+        if self.thread is not None:
+            self.thread.join()
+
+
+def _copy_verified(source, temp, progress, cancelled, watch=None):
+    """Copy source over temp and check the copy against what was read. Returns the bytes copied.
+
+    With watch, every read from source is one the _ReadWatch can give up.
+    """
+    reading = watch.reading if watch is not None else nullcontext
     digest = hashlib.sha256()
     written = 0
-    with source.open("rb") as src, temp.open("wb") as out:
-        while chunk := src.read(1024 * 1024):
+    with reading():
+        src = source.open("rb")
+    with src, temp.open("wb") as out:
+        while True:
+            with reading():
+                chunk = src.read(1024 * 1024)
+            if not chunk:
+                break
             check(cancelled)
             out.write(chunk)
             digest.update(chunk)
@@ -351,15 +425,18 @@ def retag(path, track, cover=None):
 class _Artwork:
     """The iPod's own artwork, read once and only for copies that have no picture of their own."""
 
-    def __init__(self, device):
+    def __init__(self, device, watch=None):
         self.device = device
+        self.reading = watch.reading if watch is not None else nullcontext
         self.library = None
         self.by_track = {}
         self.cache = {}
         try:
             index = inside(device.root, ART_DB)
             if index.is_file() and 0 < index.stat().st_size <= MAX_DB:
-                self.library = device.library.with_artwork(index.read_bytes())
+                with self.reading():
+                    data = index.read_bytes()
+                self.library = device.library.with_artwork(data)
                 self.by_track = {t.track_id: t.artwork_id for t in self.library.snapshot.tracks if t.artwork_id}
                 self.formats = _readable_formats(device)
         except Exception as exc:
@@ -378,7 +455,8 @@ class _Artwork:
             try:
                 read = self.library.artwork_read(art, self.formats, 320)
                 if read:
-                    image = load_cover(self.device.root, read)
+                    with self.reading():
+                        image = load_cover(self.device.root, read)
                     buffer = io.BytesIO()
                     image.save(buffer, format="PNG")
                     data = buffer.getvalue()
@@ -439,8 +517,18 @@ def _place(temp, destination, directory, old, entry):
 def backup_device(device, directory, *, layout=DEFAULT_LAYOUT, report=lambda _: None, cancelled=None):
     """Copy what is on the iPod into directory; see the module notes. Returns a BackupResult.
 
-    Cancelling keeps what was copied so far; the next backup continues from there.
+    Cancelling keeps what was copied so far; the next backup continues from there. A read from the iPod that hangs
+    is given up after READ_STALL_S seconds where the system allows it, and that item is reported as not backed up.
     """
+    with system.thread_io_canceller() as cancel_io:
+        watch = _ReadWatch(cancel_io, cancelled)
+        try:
+            return _backup(device, directory, layout, report, cancelled, watch)
+        finally:
+            watch.close()
+
+
+def _backup(device, directory, layout, report, cancelled, watch):
     if layout not in LAYOUTS:
         raise ValueError(tr("不支持的备份文件夹结构。"))
     directory = Path(directory).resolve(strict=True)
@@ -452,7 +540,7 @@ def backup_device(device, directory, *, layout=DEFAULT_LAYOUT, report=lambda _: 
     manifest = _load_manifest(directory)
     previous = _replay_checkpoints(directory, manifest)
     items = manifest["items"]
-    artwork = _Artwork(device)
+    artwork = _Artwork(device, watch)
     prefix = device.backup_key + "|"
 
     # Decide what to copy from file sizes and times alone: the iPod is read in full only for what has changed.
@@ -495,6 +583,7 @@ def backup_device(device, directory, *, layout=DEFAULT_LAYOUT, report=lambda _: 
                                     folder=directory, value=space.human(needed), value2=space.human(free)))
 
     total_bytes, done_bytes = needed, 0
+    stalled = 0  # items in a row whose reads from the iPod hung
     with _checkpoints(directory, manifest, previous, len(work)) as record:
         for index, (track, key, source, stamp, signature, old, entry) in enumerate(work, 1):
             check(cancelled)
@@ -515,13 +604,13 @@ def backup_device(device, directory, *, layout=DEFAULT_LAYOUT, report=lambda _: 
                 temp = Path(handle.name)
             try:
                 try:
-                    done_bytes += _copy_verified(source, temp, progress, cancelled)
+                    done_bytes += _copy_verified(source, temp, progress, cancelled, watch)
                     try:
                         tagged = retag(temp, track, lambda track=track: artwork.png(track))
                     except Exception as exc:
                         # A half-written tag must not stay in the backup: start again from the iPod's file.
                         diagnostics.log.warning("备份时写入歌曲信息失败「%s」：%s", title, exc)
-                        _copy_verified(source, temp, lambda _: None, cancelled)
+                        _copy_verified(source, temp, lambda _: None, cancelled, watch)
                         tagged = False
                     if not tagged:
                         result.untagged += 1
@@ -535,6 +624,9 @@ def backup_device(device, directory, *, layout=DEFAULT_LAYOUT, report=lambda _: 
                         raise space.NoSpaceError(tr("备份文件夹所在的磁盘空间不足：{folder}", folder=directory)) from exc
                     diagnostics.log.warning("备份「%s」失败：%s", title, exc)
                     result.failed.append((title, diagnostics.friendly_error(exc)))
+                    stalled = stalled + 1 if isinstance(exc, _ReadStalled) else 0
+                    if stalled >= _STALLS_IN_A_ROW:
+                        raise OSError(tr("连续 {n} 项从 iPod 读取时都没有响应，已停止备份。iPod 的硬盘可能有坏道，或者 iPod 已经没有响应。请拔下 iPod，重新连接后再备份。已复制的内容会保留，下次备份到同一文件夹时从这里继续。", n=stalled)) from exc
                     continue
             finally:
                 temp.unlink(missing_ok=True)
@@ -544,6 +636,7 @@ def backup_device(device, directory, *, layout=DEFAULT_LAYOUT, report=lambda _: 
                     _remove_empty_parents(old, directory)
                 except OSError as exc:
                     diagnostics.log.info("未能移除旧的备份副本 %s：%s", old.name, exc)
+            stalled = 0
             items[key] = {"path": placed.relative_to(directory).as_posix(), "source": stamp, "meta": signature,
                           "file": _stamp(placed), "sha256": digest, "title": title}
             record(key, items[key])

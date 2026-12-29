@@ -1441,6 +1441,8 @@ CATALOG = {
     "备份文件夹里同名文件过多：{name}": "Too many files with the same name in the backup folder: {name}",
     "未知艺术家": "Unknown Artist",
     "备份的文件与 iPod 上的不一致。": "The backed-up file doesn’t match the one on the iPod.",
+    "从 iPod 读取时超过 {seconds} 秒没有响应，已跳过这一项。iPod 的硬盘可能有坏道。": "Reading this item from the iPod got no response for {seconds} seconds, so it was skipped. The iPod’s disk may have bad sectors.",
+    "连续 {n} 项从 iPod 读取时都没有响应，已停止备份。iPod 的硬盘可能有坏道，或者 iPod 已经没有响应。请拔下 iPod，重新连接后再备份。已复制的内容会保留，下次备份到同一文件夹时从这里继续。": "{n} items in a row got no response when read from the iPod, so the backup stopped. The iPod’s disk may have bad sectors, or the iPod has stopped responding. Unplug the iPod, connect it again and back it up again. What was copied is kept, and the next backup to the same folder continues from there.",
     "不支持的备份文件夹结构。": "Unsupported backup folder layout.",
     "请选择电脑上的备份文件夹。": "Choose a backup folder on your computer.",
     "备份文件夹所在的磁盘空间不足：{folder}\n这次要复制约 {value}，该磁盘只剩 {value2}。": "Not enough space on the disk of the backup folder: {folder}\nThis backup copies about {value}; the disk has {value2} left.",

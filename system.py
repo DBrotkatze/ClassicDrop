@@ -10,6 +10,7 @@ import re
 import stat
 import subprocess
 import sys
+import threading
 from i18n import tr
 
 MAC = sys.platform == "darwin"
@@ -77,6 +78,32 @@ def flush_to_disk(fd):
             raise ctypes.WinError(ctypes.get_last_error())
         return
     os.fsync(fd)
+
+
+@contextmanager
+def thread_io_canceller():
+    """Yield a function that cancels this thread's blocking file I/O from another thread, or None.
+
+    Windows only (CancelSynchronousIo): the cancelled read or write then fails with an OSError. A driver can ignore
+    the request, and then the call goes on waiting.
+    """
+    if not WINDOWS:
+        yield None
+        return
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenThread.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.OpenThread.restype = wintypes.HANDLE
+    kernel.CancelSynchronousIo.argtypes = (wintypes.HANDLE,)
+    kernel.CancelSynchronousIo.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel.OpenThread(0x0001, False, threading.get_native_id())  # THREAD_TERMINATE, which the call needs
+    if not handle:
+        yield None
+        return
+    try:
+        yield lambda: kernel.CancelSynchronousIo(handle)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def junk_file(name):

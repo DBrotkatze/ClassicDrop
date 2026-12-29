@@ -2,7 +2,10 @@
 import json
 import os
 import shutil
+import threading
+import time
 import unittest
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,6 +17,7 @@ from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4
 
 import device_backup
+import system
 from device_backup import MANIFEST, backup_device
 from library import playlist_edit, reclassify_tracks
 from progress import Cancelled
@@ -253,6 +257,76 @@ class DeviceBackupTests(unittest.TestCase):
         self.assertEqual(rest.copied + rest.skipped, 4)
         self.assertGreaterEqual(rest.skipped, 1)
         self.assertFalse(any(p.name.startswith(".classicdrop-") and p.name != MANIFEST for p in self.out.rglob("*")))
+
+    @contextmanager
+    def hung(self, *tracks):
+        """Reads of these tracks' files on the iPod wait until the block ends, as on a disk stuck on a bad sector.
+
+        Yields an Event that is set once one of them is opened.
+        """
+        never, writer = os.pipe()  # nothing is written to it, so a read waits
+        stuck = {self.root / t.metadata.location for t in tracks}
+        opened = threading.Event()
+        real_open = Path.open
+
+        def opening(path, mode="r", *args, **kwargs):
+            if "r" in mode and path in stuck:
+                opened.set()
+                return os.fdopen(os.dup(never), "rb", buffering=0)
+            return real_open(path, mode, *args, **kwargs)
+
+        try:
+            with patch.object(Path, "open", opening):
+                yield opened
+        finally:
+            os.close(writer)  # a read still waiting gets the end of the file
+            os.close(never)
+
+    def backup_in_thread(self, timeout, **kwargs):
+        """Back up on another thread, so a read the backup fails to give up fails the test instead of hanging it."""
+        outcome = {}
+
+        def run():
+            try:
+                outcome["result"] = self.backup(**kwargs)
+            except BaseException as exc:
+                outcome["error"] = exc
+
+        worker = threading.Thread(target=run, daemon=True)
+        start = time.monotonic()
+        worker.start()
+        worker.join(timeout)
+        self.assertFalse(worker.is_alive(), "a read from the iPod that hangs was not given up")
+        return outcome, time.monotonic() - start
+
+    @unittest.skipUnless(system.WINDOWS, "only Windows lets another thread cancel a read")
+    def test_a_read_that_hangs_is_given_up_and_the_rest_is_backed_up(self):
+        with self.hung(self.song), patch.object(device_backup, "READ_STALL_S", 0.5):
+            outcome, took = self.backup_in_thread(30)
+        result = outcome["result"]
+        self.assertEqual((result.copied, [name for name, _ in result.failed]), (3, ["晴天"]))
+        self.assertIn("没有响应", result.failed[0][1])
+        self.assertLess(took, 20)
+        again = self.backup()  # the iPod answers again: only the skipped song is copied
+        self.assertEqual((again.copied, again.skipped, again.failed), (1, 3, []))
+
+    @unittest.skipUnless(system.WINDOWS, "only Windows lets another thread cancel a read")
+    def test_cancel_stops_a_read_that_hangs_and_keeps_what_was_copied(self):
+        order = [t for t in self.device.library.snapshot.tracks]
+        with self.hung(order[-1]) as opened:  # READ_STALL_S stays at a minute: 取消 must not wait for it
+            outcome, took = self.backup_in_thread(30, cancelled=opened.is_set)
+        self.assertIsInstance(outcome.get("error"), Cancelled)
+        self.assertLess(took, 20)
+        rest = self.backup()
+        self.assertEqual((rest.copied, rest.skipped, rest.failed), (1, 3, []))
+
+    @unittest.skipUnless(system.WINDOWS, "only Windows lets another thread cancel a read")
+    def test_backup_stops_when_reads_keep_hanging(self):
+        with self.hung(*self.device.library.snapshot.tracks), patch.object(device_backup, "READ_STALL_S", 0.3):
+            outcome, took = self.backup_in_thread(30)
+        self.assertIsInstance(outcome.get("error"), OSError)
+        self.assertIn("连续 3 项", str(outcome["error"]))
+        self.assertLess(took, 20)
 
     def test_folder_on_the_ipod_or_changed_library_is_refused(self):
         with self.assertRaisesRegex(ValueError, "电脑上的备份文件夹"):
